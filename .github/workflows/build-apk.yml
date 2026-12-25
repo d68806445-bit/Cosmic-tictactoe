@@ -6,7 +6,6 @@ on:
     paths:
       - 'index.html'
       - '.github/workflows/build-apk.yml'
-      - 'google-services.json'
 
 jobs:
   build:
@@ -27,25 +26,22 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Generate debug keystore
+      - name: Restore permanent keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.COSMIC_KEYSTORE }}
         run: |
           mkdir -p ~/.android
-          keytool -genkeypair -v \
-            -keystore ~/.android/debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/cosmic-tictactoe.jks
 
       - name: Show SHA-1 fingerprint
+        env:
+          STORE_PASSWORD: ${{ secrets.COSMIC_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.COSMIC_KEY_ALIAS }}
         run: |
           keytool -list -v \
-            -keystore ~/.android/debug.keystore \
-            -alias androiddebugkey \
-            -storepass android
+            -keystore ~/.android/cosmic-tictactoe.jks \
+            -alias "$KEY_ALIAS" \
+            -storepass "$STORE_PASSWORD"
 
       - name: Prepare Android project
         run: |
@@ -58,8 +54,34 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Build APK
+      - name: Configure permanent signing
         run: |
+          cat >> android/app/build.gradle <<'EOF'
+
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file(System.getenv("COSMIC_KEYSTORE_PATH"))
+                      storePassword System.getenv("COSMIC_STORE_PASSWORD")
+                      keyAlias System.getenv("COSMIC_KEY_ALIAS")
+                      keyPassword System.getenv("COSMIC_STORE_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  debug {
+                      signingConfig signingConfigs.debug
+                  }
+              }
+          }
+          EOF
+
+      - name: Build APK
+        env:
+          COSMIC_KEYSTORE_PATH: ${{ github.workspace }}/cosmic-tictactoe.jks
+          COSMIC_STORE_PASSWORD: ${{ secrets.COSMIC_STORE_PASSWORD }}
+          COSMIC_KEY_ALIAS: ${{ secrets.COSMIC_KEY_ALIAS }}
+        run: |
+          cp ~/.android/cosmic-tictactoe.jks cosmic-tictactoe.jks
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
