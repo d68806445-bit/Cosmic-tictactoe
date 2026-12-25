@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p ~/.android
           echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/cosmic-tictactoe.jks
-          wc -c ~/.android/cosmic-tictactoe.jks
+          test -s ~/.android/cosmic-tictactoe.jks
 
       - name: Check signing key
         env:
@@ -51,10 +51,24 @@ jobs:
           cp index.html www/index.html
 
           npm init -y
-
           npm install @capacitor/core@6 @capacitor/android@6
-          npm install --save-dev @capacitor/cli@6
+          npm install --save-dev @capacitor/cli@6 esbuild
           npm install @capacitor-firebase/authentication@6.1.0 firebase
+
+          cat > native-auth-entry.js <<'EOF'
+          import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+
+          window.cosmicNativeGoogleToken = async () => {
+            const result = await FirebaseAuthentication.signInWithGoogle();
+            const idToken = result.credential?.idToken;
+            if (!idToken) throw new Error('Google не вернул ID-токен.');
+            return idToken;
+          };
+          EOF
+
+          npx esbuild native-auth-entry.js --bundle --platform=browser --format=iife --outfile=www/native-auth.js
+
+          sed -i 's#</body>#<script src="native-auth.js"></script></body>#' www/index.html
 
           npx cap init "Cosmic Tic-Tac-Toe" "com.cosmic.tictactoe" --web-dir www
 
@@ -73,24 +87,26 @@ jobs:
           EOF
 
           npx cap add android
-
           echo 'ext.rgcfaIncludeGoogle = true' >> android/variables.gradle
-
           cp google-services.json android/app/google-services.json
-
           npx cap sync android
 
       - name: Configure Firebase
         run: |
-          cat >> android/build.gradle <<'EOF'
-
-          buildscript {
-              dependencies {
-                  classpath 'com.google.gms:google-services:4.4.2'
-              }
-          }
-          EOF
-
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/build.gradle")
+          s = p.read_text()
+          needle = "dependencies {"
+          if needle not in s:
+              raise SystemExit("Не найден блок dependencies в android/build.gradle")
+          s = s.replace(
+              needle,
+              needle + "\n        classpath 'com.google.gms:google-services:4.4.2'",
+              1
+          )
+          p.write_text(s)
+          PY
           echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
 
       - name: Configure permanent signing
