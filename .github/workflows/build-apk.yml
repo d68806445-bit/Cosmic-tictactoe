@@ -87,7 +87,8 @@ jobs:
           EOF
 
           npx cap add android
-          echo 'ext.rgcfaIncludeGoogle = true' >> android/variables.gradle
+          sed -i 's/}ext.rgcfaIncludeGoogle = true/}/' android/variables.gradle
+echo 'ext.rgcfaIncludeGoogle = true' >> android/variables.gradle 
           cp google-services.json android/app/google-services.json
           npx cap sync android
 
