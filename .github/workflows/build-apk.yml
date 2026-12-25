@@ -35,12 +35,12 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/cosmic-tictactoe.jks
           wc -c ~/.android/cosmic-tictactoe.jks
 
-      - name: Show SHA-1 fingerprint
+      - name: Check signing key
         env:
           STORE_PASSWORD: ${{ secrets.COSMIC_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.COSMIC_KEY_ALIAS }}
         run: |
-          keytool -list -v \
+          keytool -list \
             -keystore ~/.android/cosmic-tictactoe.jks \
             -alias "$KEY_ALIAS" \
             -storepass "$STORE_PASSWORD"
@@ -49,12 +49,35 @@ jobs:
         run: |
           mkdir www
           cp index.html www/index.html
+
           npm init -y
+
           npm install @capacitor/core@6 @capacitor/android@6
           npm install --save-dev @capacitor/cli@6
+          npm install @capacitor-firebase/authentication@6.1.0 firebase
+
           npx cap init "Cosmic Tic-Tac-Toe" "com.cosmic.tictactoe" --web-dir www
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.cosmic.tictactoe",
+            "appName": "Cosmic Tic-Tac-Toe",
+            "webDir": "www",
+            "plugins": {
+              "FirebaseAuthentication": {
+                "skipNativeAuth": true,
+                "providers": ["google.com"]
+              }
+            }
+          }
+          EOF
+
           npx cap add android
+
+          echo 'ext.rgcfaIncludeGoogle = true' >> android/variables.gradle
+
           cp google-services.json android/app/google-services.json
+
           npx cap sync android
 
       - name: Configure Firebase
