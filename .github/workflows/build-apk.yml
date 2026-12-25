@@ -61,7 +61,11 @@ jobs:
           window.cosmicNativeGoogleToken = async () => {
             const result = await FirebaseAuthentication.signInWithGoogle();
             const idToken = result.credential?.idToken;
-            if (!idToken) throw new Error('Google не вернул ID-токен.');
+
+            if (!idToken) {
+              throw new Error('Google не вернул ID-токен.');
+            }
+
             return idToken;
           };
           EOF
@@ -87,8 +91,20 @@ jobs:
           EOF
 
           npx cap add android
-          sed -i 's/}ext.rgcfaIncludeGoogle = true/}/' android/variables.gradle
-echo 'ext.rgcfaIncludeGoogle = true' >> android/variables.gradle 
+
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/variables.gradle")
+          s = p.read_text()
+          s = s.replace("}ext.rgcfaIncludeGoogle = true", "}")
+          lines = [
+              line for line in s.splitlines()
+              if line.strip() != "ext.rgcfaIncludeGoogle = true"
+          ]
+          s = "\n".join(lines).rstrip()
+          p.write_text(s + "\next.rgcfaIncludeGoogle = true\n")
+          PY
+
           cp google-services.json android/app/google-services.json
           npx cap sync android
 
@@ -99,15 +115,17 @@ echo 'ext.rgcfaIncludeGoogle = true' >> android/variables.gradle
           p = Path("android/build.gradle")
           s = p.read_text()
           needle = "dependencies {"
-          if needle not in s:
-              raise SystemExit("Не найден блок dependencies в android/build.gradle")
-          s = s.replace(
-              needle,
-              needle + "\n        classpath 'com.google.gms:google-services:4.4.2'",
-              1
-          )
+          if "com.google.gms:google-services" not in s:
+              if needle not in s:
+                  raise SystemExit("Не найден блок dependencies")
+              s = s.replace(
+                  needle,
+                  needle + "\n        classpath 'com.google.gms:google-services:4.4.2'",
+                  1
+              )
           p.write_text(s)
           PY
+
           echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
 
       - name: Configure permanent signing
@@ -116,7 +134,7 @@ echo 'ext.rgcfaIncludeGoogle = true' >> android/variables.gradle
 
           android {
               signingConfigs {
-                  debug {
+                  cosmic {
                       storeFile file(System.getenv("COSMIC_KEYSTORE_PATH"))
                       storePassword System.getenv("COSMIC_STORE_PASSWORD")
                       keyAlias System.getenv("COSMIC_KEY_ALIAS")
@@ -125,7 +143,7 @@ echo 'ext.rgcfaIncludeGoogle = true' >> android/variables.gradle
               }
               buildTypes {
                   debug {
-                      signingConfig signingConfigs.debug
+                      signingConfig signingConfigs.cosmic
                   }
               }
           }
