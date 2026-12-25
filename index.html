@@ -309,20 +309,41 @@ function startMusic(){
     }
     play();
   }catch(e){audioCtx=null;}
-}
-function applyMusic(){
-  localStorage.setItem('cosmicMusicOn',String(musicOn));
-  clearTimeout(musicTimer);musicTimer=null;
-  if(!musicOn||musicVolume<=0){
-    if(audioCtx){const old=audioCtx;audioCtx=null;old.close().catch(()=>{});}
-    return;
-  }
-  if(audioCtx){const old=audioCtx;audioCtx=null;old.close().catch(()=>{});}
-  startMusic();
-}
-const volumeControl=document.getElementById('musicVolume'),volumeValue=document.getElementById('volumeValue');
-const musicEnabled=document.getElementById('musicEnabled'),effectsEnabled=document.getElementById('effectsEnabled'),spaceMotionControl=document.getElementById('spaceMotion');
-volumeControl.value=Math.round(musicVolume*100);volumeValue.textContent=volumeControl.value+'%';
+signInButton.addEventListener('click', async () => {
+    signInButton.disabled = true;
+    showMessage('Подключаем Google…');
+
+    try {
+      if (window.Capacitor?.isNativePlatform?.()) {
+        const idToken = await window.cosmicNativeGoogleToken();
+
+        if (!idToken) {
+          throw new Error('Google не вернул ID-токен.');
+        }
+
+        const credential = GoogleAuthProvider.credential(idToken);
+        await signInWithCredential(auth, credential);
+      } else {
+        await signInWithPopup(auth, provider);
+      }
+    } catch (error) {
+      if (
+        !window.Capacitor?.isNativePlatform?.() &&
+        ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(error?.code)
+      ) {
+        try {
+          await signInWithRedirect(auth, provider);
+          return;
+        } catch (redirectError) {
+          authError(redirectError);
+        }
+      } else {
+        authError(error);
+      }
+    } finally {
+      signInButton.disabled = false;
+    }
+  }); 
 musicEnabled.checked=musicOn;effectsEnabled.checked=effectsOn;spaceMotionControl.checked=spaceMotion;
 document.body.classList.toggle('no-motion',!spaceMotion);
 volumeControl.oninput=()=>{musicVolume=Number(volumeControl.value)/100;volumeValue.textContent=volumeControl.value+'%';localStorage.setItem('cosmicMusicVolume',String(musicVolume));applyMusic()};
