@@ -55,6 +55,37 @@ jobs:
         run: |
           mkdir www
           cp index.html www/index.html
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("www/index.html")
+          html = p.read_text(encoding="utf-8")
+          star_css = '''
+          <style id="cosmic-bottom-stars">
+          html, body { background-color: #050b1e !important; }
+          body::after {
+            content: "";
+            position: fixed;
+            left: 0; right: 0; bottom: 0;
+            height: 56px;
+            pointer-events: none;
+            z-index: 2147483000;
+            background-color: transparent;
+            background-image:
+              radial-gradient(1px 1px at 12px 13px, #d9efff 98%, transparent),
+              radial-gradient(1px 1px at 47px 31px, #ffffff 98%, transparent),
+              radial-gradient(1.5px 1.5px at 83px 9px, #8fd7ff 98%, transparent),
+              radial-gradient(1px 1px at 126px 42px, #ffffff 98%, transparent),
+              radial-gradient(1px 1px at 171px 18px, #c8e8ff 98%, transparent),
+              radial-gradient(1px 1px at 218px 35px, #ffffff 98%, transparent);
+            background-size: 250px 56px;
+            opacity: .9;
+          }
+          </style>
+          '''
+          if 'id="cosmic-bottom-stars"' not in html:
+              html = html.replace("</head>", star_css + "\\n</head>", 1)
+          p.write_text(html, encoding="utf-8")
+          PY
 
           npm init -y
           npm install @capacitor/core@6 @capacitor/android@6
@@ -67,5 +98,136 @@ jobs:
           cat > native-auth-entry.js <<'EOF'
           import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 
-          window.cosmicNativeGoogleToken = async () => 
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          window.cosmicNativeGoogleToken = async () => {
+            const result = await FirebaseAuthentication.signInWithGoogle();
+            const idToken = result.credential?.idToken;
+
+            if (!idToken) {
+              throw new Error('Google не вернул ID-токен.');
+            }
+
+            return idToken;
+          };
+          EOF
+
+          npx esbuild native-auth-entry.js --bundle --platform=browser --format=iife --outfile=www/native-auth.js
+
+          sed -i 's#</body>#<script src="native-auth.js"></script></body>#' www/index.html
+
+          npx cap init "Cosmic Tic-Tac-Toe" "com.cosmic.tictactoe" --web-dir www
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.cosmic.tictactoe",
+            "appName": "Cosmic Tic-Tac-Toe",
+            "webDir": "www",
+            "plugins": {
+              "FirebaseAuthentication": {
+                "skipNativeAuth": true,
+                "providers": ["google.com"]
+              }
+            }
+          }
+          EOF
+
+          npx cap add android
+
+          mkdir -p android/app/src/main/java/com/cosmic/tictactoe
+          cat > android/app/src/main/java/com/cosmic/tictactoe/MainActivity.java <<'EOF'
+          package com.cosmic.tictactoe;
+
+          import android.graphics.Color;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.View;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().setNavigationBarColor(Color.TRANSPARENT);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      getWindow().setNavigationBarContrastEnforced(false);
+                  }
+                  getWindow().getDecorView().setSystemUiVisibility(
+                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+                      View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                  );
+              }
+          }
+          EOF
+          npx capacitor-assets generate --android
+
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/variables.gradle")
+          s = p.read_text()
+          s = s.replace("}ext.rgcfaIncludeGoogle = true", "}")
+          lines = [
+              line for line in s.splitlines()
+              if line.strip() != "ext.rgcfaIncludeGoogle = true"
+          ]
+          s = "\n".join(lines).rstrip()
+          p.write_text(s + "\next.rgcfaIncludeGoogle = true\n")
+          PY
+
+          cp google-services.json android/app/google-services.json
+          npx cap sync android
+
+      - name: Configure Firebase
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/build.gradle")
+          s = p.read_text()
+          needle = "dependencies {"
+          if "com.google.gms:google-services" not in s:
+              if needle not in s:
+                  raise SystemExit("Не найден блок dependencies")
+              s = s.replace(
+                  needle,
+                  needle + "\n        classpath 'com.google.gms:google-services:4.4.2'",
+                  1
+              )
+          p.write_text(s)
+          PY
+
+          echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
+
+      - name: Configure permanent signing
+        run: |
+          cat >> android/app/build.gradle <<'EOF'
+
+          android {
+              signingConfigs {
+                  cosmic {
+                      storeFile file(System.getenv("COSMIC_KEYSTORE_PATH"))
+                      storePassword System.getenv("COSMIC_STORE_PASSWORD")
+                      keyAlias System.getenv("COSMIC_KEY_ALIAS")
+                      keyPassword System.getenv("COSMIC_STORE_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  debug {
+                      signingConfig signingConfigs.cosmic
+                  }
+              }
+          }
+          EOF
+
+      - name: Build APK
+        env:
+          COSMIC_KEYSTORE_PATH: ${{ github.workspace }}/cosmic-tictactoe.jks
+          COSMIC_STORE_PASSWORD: ${{ secrets.COSMIC_STORE_PASSWORD }}
+          COSMIC_KEY_ALIAS: ${{ secrets.COSMIC_KEY_ALIAS }}
+        run: |
+          cp ~/.android/cosmic-tictactoe.jks cosmic-tictactoe.jks
+          cd android
+          gradle assembleDebug
+
+      - name: Save APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cosmic-TicTacToe-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk 
