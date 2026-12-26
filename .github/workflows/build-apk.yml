@@ -6,6 +6,7 @@ on:
     paths:
       - 'index.html'
       - 'google-services.json'
+      - 'cosmic-icon.png'
       - '.github/workflows/build-apk.yml'
 
 jobs:
@@ -26,6 +27,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.2'
 
       - name: Restore permanent keystore
         env:
@@ -52,8 +58,11 @@ jobs:
 
           npm init -y
           npm install @capacitor/core@6 @capacitor/android@6
-          npm install --save-dev @capacitor/cli@6 esbuild
+          npm install --save-dev @capacitor/cli@6 esbuild @capacitor/assets
           npm install @capacitor-firebase/authentication@6.1.0 firebase
+
+          mkdir -p assets
+          cp cosmic-icon.png assets/icon.png
 
           cat > native-auth-entry.js <<'EOF'
           import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
@@ -91,6 +100,7 @@ jobs:
           EOF
 
           npx cap add android
+          npx capacitor-assets generate --android
 
           python3 - <<'PY'
           from pathlib import Path
@@ -155,9 +165,9 @@ jobs:
           COSMIC_STORE_PASSWORD: ${{ secrets.COSMIC_STORE_PASSWORD }}
           COSMIC_KEY_ALIAS: ${{ secrets.COSMIC_KEY_ALIAS }}
         run: |
-          cp ~/.android/cosmic-tictactoe.jks cosmic-tictactoe.
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          cp ~/.android/cosmic-tictactoe.jks cosmic-tictactoe.jks
+          cd android
+          gradle assembleDebug
 
       - name: Save APK
         uses: actions/upload-artifact@v4
