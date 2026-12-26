@@ -155,8 +155,7 @@ jobs:
           COSMIC_STORE_PASSWORD: ${{ secrets.COSMIC_STORE_PASSWORD }}
           COSMIC_KEY_ALIAS: ${{ secrets.COSMIC_KEY_ALIAS }}
         run: |
-          cp ~/.android/cosmic-tictactoe.jks cosmic-tictactoe.jks
-          cd android
+          cp ~/.android/cosmic-tictactoe.jks cosmic-tictactoe.
           chmod +x gradlew
           ./gradlew assembleDebug
 
