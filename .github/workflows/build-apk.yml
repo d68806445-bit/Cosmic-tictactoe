@@ -61,15 +61,14 @@ jobs:
           html = p.read_text(encoding="utf-8")
           star_css = '''
           <style id="cosmic-bottom-stars">
-          html, body { background-color: #050b1e !important; }
-          body::after {
+          #mainMenu { position: relative; }
+          #mainMenu::after {
             content: "";
-            position: fixed;
+            position: absolute;
             left: 0; right: 0; bottom: 0;
             height: 56px;
             pointer-events: none;
-            z-index: 2147483000;
-            background-color: transparent;
+            z-index: 5;
             background-image:
               radial-gradient(1px 1px at 12px 13px, #d9efff 98%, transparent),
               radial-gradient(1px 1px at 47px 31px, #ffffff 98%, transparent),
@@ -83,7 +82,12 @@ jobs:
           </style>
           '''
           if 'id="cosmic-bottom-stars"' not in html:
-              html = html.replace("</head>", star_css + "\\n</head>", 1)
+              html = html.replace("</head>", star_css + "\n</head>", 1)
+          else:
+              import re
+              html = re.sub(r'<style id="cosmic-bottom-stars">.*?</style>', star_css.strip(), html, flags=re.S)
+          # Удаляем случайно вставленные буквальные символы переноса строки из прошлой версии.
+          html = html.replace("\\n</head>", "\n</head>")
           p.write_text(html, encoding="utf-8")
           PY
 
@@ -230,4 +234,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Cosmic-TicTacToe-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk 
